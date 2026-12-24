@@ -64,7 +64,7 @@ async function fetchGuide() {
     { id: 'about', label: 'About', html: marked.parse(about) },
     ...parts.map(part => {
       const [heading, ...rest] = part.split('\n');
-      const label = heading.replace(/^(\d+)\.\s*/, '$1 ').replace(/^Appendix ([A-C]): /, '$1 ');
+      const label = heading.replace(/^(\d+)\.\s*/, '$1. ').replace(/^Appendix ([A-C]): /, '$1 ');
       return { id: slug(heading), label, html: renderSection(rest.join('\n').replace(/^---\s*$/gm, ''), marked) };
     }),
   ];

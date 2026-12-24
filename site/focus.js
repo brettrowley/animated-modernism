@@ -503,8 +503,17 @@ function fit(scene) {
   view.style.setProperty('--column', `${Math.max(h * ratio * 1.08, Math.min(640, innerWidth - 32))}px`);
 }
 
+// Lets the floor slide away or back, for as long as that takes.
+let stepping = null;
+function slideFloor() {
+  clearTimeout(stepping);
+  document.body.classList.add('is-stepping');
+  stepping = setTimeout(() => document.body.classList.remove('is-stepping'), 800);
+}
+
 export function open(piece, { instant = false } = {}) {
   if (current) return;
+  if (!instant) slideFloor();
   closing?.(); // reopening mid-close: land the last one first
   const from = piece.frame.getBoundingClientRect();
 
@@ -561,6 +570,7 @@ export function close() {
   };
 
   closing = finish;
+  slideFloor();
   view.classList.remove('is-open');
   document.body.classList.remove('is-focused');
   wall.inert = false;

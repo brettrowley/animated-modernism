@@ -266,6 +266,15 @@ body {
   will-change: transform;
 }
 
+/* The painting's bare ground, faded in over it before it plays. */
+.frame .cover {
+  position: absolute;
+  inset: var(--frame-w);
+  opacity: 0;
+  will-change: opacity;
+  pointer-events: none;
+}
+
 /* Glass blending, as in the player: each <use> composites against what's
    drawn before it inside the painting's own <svg>. */
 .frame svg .transmit { mix-blend-mode: multiply; }
@@ -480,7 +489,10 @@ body:is(.is-focused, .is-reading) .keys { opacity: 0; }
 .bay, .intro {
   transition: opacity 0.5s ease;
 }
-.floor { transition: translate 0.7s cubic-bezier(0.65, 0, 0.35, 1); }
+/* The floor, and the Rulebook's on it, slide only as a painting opens or closes
+   (site/focus.js). At any other time, a change in the window's height, even as
+   the page loads, would set them sliding too. */
+body.is-stepping :is(.floor, .guide-floor) { transition: translate 0.7s cubic-bezier(0.65, 0, 0.35, 1); }
 body.is-focused .bay,
 body.is-focused .intro { opacity: 0; }
 body.is-focused .floor { translate: 0 100%; }
@@ -992,7 +1004,6 @@ body.is-reading .guide { pointer-events: auto; }
   position: absolute;
   inset: var(--horizon) 0 0;
   translate: 0 calc(100dvh - var(--floor-h) - var(--horizon));
-  transition: translate 0.7s cubic-bezier(0.65, 0, 0.35, 1);
 }
 body.is-focused .guide-floor { translate: 0 calc(100dvh - var(--horizon)); }
 body.is-reading .guide-floor { translate: 0 0; }
@@ -1033,7 +1044,8 @@ body.is-reading .guide-ground { opacity: 1; }
   width: min(1100px, calc(100vw - 32px));
   bottom: 0;
   display: grid;
-  grid-template-columns: minmax(150px, 230px) minmax(0, 1fr);
+  /* The chapters' column fits the longest title in bold on one line. */
+  grid-template-columns: calc(clamp(20px, 4vw, 56px) + 248px) minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   background: var(--paper);
   box-shadow: 0 2px 0 rgb(0 0 0 / 0.06), 0 6px 24px rgb(30 20 20 / 0.3);
@@ -1150,6 +1162,7 @@ body.is-reading .sheet-close {
 .sheet-nav button {
   position: relative;
   text-align: left;
+  white-space: nowrap;
   font: inherit;
   font-size: 17px;
   color: var(--ink);

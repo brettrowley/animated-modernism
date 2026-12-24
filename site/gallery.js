@@ -9,9 +9,9 @@
 // arrow keys; clicking the painting in the middle, or pressing Enter, brings
 // it close (site/focus.js).
 //
-// Each painting starts as an empty canvas and draws itself the first time it
-// comes fully into view, so nothing ever has to disappear before it plays.
-// After that, its replay button plays it again.
+// Every painting hangs finished. The first time the wall brings one to the
+// middle, it fades to its bare ground on the way, and plays soon after it lands.
+// After that it stays finished; its replay button fades and plays it again.
 
 import { render } from '../engine/render.js';
 import { createAnimation, twinIds, clipIds } from '../engine/motion.js';
@@ -30,8 +30,17 @@ const href = scene => `#${scene}`;
 // two, three and four lines.
 const PLACARD_SALT = 25;
 
-// Paintings that come into view together start this many seconds apart.
-const STAGGER = 0.45;
+// Paintings that come into view together start this many ms apart.
+const STAGGER = 450;
+
+// The fade to a bare canvas before a painting plays. On the way to the middle
+// it runs between these fractions of the wall's move, so it's done on arrival;
+// in place, as for a replay, it takes this many ms.
+const FADE = { from: 0.45, to: 0.85, inPlace: 250 };
+
+// How long the bare canvas then rests in the middle, in ms, so the eye has
+// settled on it before anything moves.
+const LINGER = 600;
 
 // Moving from one painting to the next takes this long, in seconds; further
 // moves take a little longer, up to MOVE_MAX.
@@ -112,6 +121,11 @@ function hang(name, scene) {
   svg.setAttribute('role', 'img');
   svg.setAttribute('aria-label', details?.title ? `Reconstruction of ${named}` : scene.label);
   frame.prepend(svg);
+  // Its bare ground, over the painting: clear, except as the painting fades.
+  const cover = document.createElement('span');
+  cover.className = 'cover';
+  cover.style.background = scene.ground;
+  svg.after(cover);
   track.append(bay);
 
   const { shapes } = render(svg, scene, {
@@ -120,12 +134,12 @@ function hang(name, scene) {
     prefix: `${name}-`,
   });
   const animation = createAnimation(scene, shapes);
-  animation.seek(0); // an empty canvas until it plays
+  animation.seek(animation.duration); // finished, until it plays
 
   const replay = bay.querySelector('.replay');
   replay.setAttribute('aria-label', `Replay ${named}`);
 
-  const piece = { name, scene, bay, frame, svg, shapes, animation, played: false, timer: null };
+  const piece = { name, scene, bay, frame, svg, cover, fade: null, shapes, animation, played: false };
   replay.addEventListener('click', () => play(piece));
 
   // Inspect brings the painting close, first bringing it to the middle if
@@ -151,21 +165,50 @@ function hang(name, scene) {
   return piece;
 }
 
-function play(piece, delay = 0) {
-  clearTimeout(piece.timer);
-  piece.played = true;
-  piece.timer = setTimeout(() => piece.animation.play({ from: 0 }), delay * 1000);
+// Fades a painting to its bare ground, from however faded it is now.
+function fadeOut(piece, { duration = FADE.inPlace, delay = 0 } = {}) {
+  const from = getComputedStyle(piece.cover).opacity;
+  piece.fade?.cancel();
+  piece.fade = piece.cover.animate([{ opacity: from }, { opacity: 1 }], { duration, delay, easing: 'ease-in-out', fill: 'both' });
+}
+
+// Turned away from before it played: the painting comes back.
+function fadeBack(piece) {
+  const from = getComputedStyle(piece.cover).opacity;
+  uncover(piece);
+  piece.cover.animate([{ opacity: from }, { opacity: 0 }], { duration: FADE.inPlace, easing: 'ease-in-out' });
+}
+
+function uncover(piece) {
+  piece.fade?.cancel();
+  piece.fade = null;
+}
+
+// Plays a painting once it has faded, starting that fade if need be, and the
+// bare canvas has lingered.
+function play(piece, { delay = 0, linger = 0 } = {}) {
+  if (!piece.fade) fadeOut(piece, { delay });
+  const { fade } = piece;
+  fade.finished.then(() => new Promise(done => setTimeout(done, linger))).then(() => {
+    if (piece.fade !== fade) return; // turned away from, opened or replayed since
+    piece.played = true;
+    piece.animation.play({ from: 0 });
+    uncover(piece);
+  }, () => {}); // cancelled
 }
 
 // Plays, left to right, every painting fully in view that hasn't played yet.
+// For a visitor who has asked for less motion, they simply stay finished.
+const lessMotion = matchMedia('(prefers-reduced-motion: reduce)');
 function playArrivals() {
+  if (lessMotion.matches) return;
   const view = gallery.getBoundingClientRect();
   let delay = 0;
   for (const piece of pieces) {
     if (piece.played) continue;
     const art = piece.bay.querySelector('.frame').getBoundingClientRect();
     if (art.left >= view.left - 1 && art.right <= view.right + 1) {
-      play(piece, delay);
+      play(piece, { delay, linger: LINGER });
       delay += STAGGER;
     }
   }
@@ -256,6 +299,7 @@ function goTo(index) {
   const to = all[index];
   const steps = Math.abs(to - from) / Math.max(gallery.clientWidth * 0.6, 1);
   const duration = Math.min(MOVE * (1 + 0.35 * Math.max(steps - 1, 0)), MOVE_MAX) * 1000;
+  fadeOnTheWay(pieces[index - 1], duration);
   const start = performance.now();
   const tick = now => {
     const t = duration ? Math.min((now - start) / duration, 1) : 1;
@@ -269,6 +313,14 @@ function goTo(index) {
     }
   };
   moving = requestAnimationFrame(tick);
+}
+
+// As the wall sets off for a painting that hasn't played, it starts to fade;
+// any other that was fading comes back.
+function fadeOnTheWay(next, duration) {
+  for (const piece of pieces) if (piece !== next && piece.fade) fadeBack(piece);
+  if (!next || next.played || next.fade || next === openOnArrival || lessMotion.matches) return;
+  fadeOut(next, { delay: duration * FADE.from, duration: duration * (FADE.to - FADE.from) });
 }
 
 // Tab can reach a painting off to the side: the wall goes to it.
@@ -395,8 +447,9 @@ function settled() {
 // Bringing a painting close
 
 function bringClose(piece, options) {
-  clearTimeout(piece.timer);
+  uncover(piece);
   piece.played = true;
+  piece.animation.seek(piece.animation.duration); // close up, it starts out finished
   if (location.hash !== `#${piece.name}`) history.pushState({ focus: piece.name }, '', `#${piece.name}`);
   restart.classList.remove('is-shown');
   focus.open(piece, options);
@@ -427,12 +480,12 @@ addEventListener('popstate', () => {
   }
 });
 
-// Restart: back to the introduction, every painting an empty canvas again.
+// Restart: back to the introduction, every painting ready to play again.
 restart.addEventListener('click', () => {
   for (const piece of pieces) {
-    clearTimeout(piece.timer);
+    uncover(piece);
     piece.played = false;
-    piece.animation.seek(0);
+    piece.animation.seek(piece.animation.duration);
   }
   restart.classList.remove('is-shown');
   goTo(0);

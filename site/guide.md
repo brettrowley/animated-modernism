@@ -139,8 +139,8 @@ Shapes that run past the frame come first, a subtle one easing the eye in. Faili
 #### 4.7 No dead tails
 The ending is never one shape quietly finishing while everything else waits.
 
-#### 4.8 An intro runs about 3–4 seconds, once
-Short, and played once, holding on the finished painting. More shapes means more overlap, not more time, though the busiest painting earned six seconds.
+#### 4.8 An intro runs about 3–4 seconds
+Short, and ending at rest on the finished painting. More shapes means more overlap, not more time, though the busiest painting earned six seconds.
 
 ## 5. The paintings
 
