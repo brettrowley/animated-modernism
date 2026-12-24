@@ -493,7 +493,8 @@ focus.onBack(stepBack);
 addEventListener('popstate', () => {
   const name = location.hash.slice(1);
   const piece = pieces.find(p => p.name === name);
-  if (piece && !focus.isOpen()) {
+  if (piece && piece !== focus.openPiece()) {
+    focus.close(); // another may be open, if the address was edited
     gallery.scrollLeft = stops()[pieces.indexOf(piece) + 1];
     settled();
     bringClose(piece);

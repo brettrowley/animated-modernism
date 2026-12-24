@@ -41,6 +41,7 @@ let closing = null;  // finishes a close still in flight, if there is one
 export function isOpen() {
   return current !== null;
 }
+export const openPiece = () => current?.piece ?? null;
 
 // ---------------------------------------------------------------------------
 // Playback at any length
@@ -313,10 +314,23 @@ function build(piece) {
   const choose = length => {
     chosen = length;
     player.length = length;
-    for (const b of lengthButtons) b.setAttribute('aria-checked', String(Number(b.dataset.length) === length));
+    for (const b of lengthButtons) {
+      const on = Number(b.dataset.length) === length;
+      b.setAttribute('aria-checked', String(on));
+      b.tabIndex = on ? 0 : -1;
+    }
     if (!player.isPlaying()) player.refresh();
   };
   for (const b of lengthButtons) b.addEventListener('click', () => choose(Number(b.dataset.length)));
+  // One stop for Tab, then the arrow keys choose, as in any set of radios.
+  panel.querySelector('.lengths').addEventListener('keydown', event => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const next = lengthButtons.at((DURATIONS.indexOf(chosen) + step) % lengthButtons.length);
+    choose(Number(next.dataset.length));
+    next.focus();
+  });
   choose(fallback);
   drawBars();
 
@@ -509,10 +523,13 @@ function fit(scene) {
   const ratio = width / height;
   const maxW = wide.matches ? Math.min(innerWidth * 0.5, 820) : Math.min(innerWidth - 32, 760);
   const maxH = wide.matches ? innerHeight - 230 : innerHeight * 0.78; // clear of the Gallery sign
-  const h = Math.max(Math.min(maxH, 900, maxW / ratio / 1.08), 160);
+  // The moulding adds the same to the width whatever the painting's shape:
+  // twice --frame-w, which is 4% of the height.
+  const framed = ratio + 0.08;
+  const h = Math.max(Math.min(maxH, 900, maxW / framed), 160);
   view.style.setProperty('--art-h', `${h}px`);
   stage.style.setProperty('--ar', `${width} / ${height}`);
-  view.style.setProperty('--column', `${Math.max(h * ratio * 1.08, Math.min(640, innerWidth - 32))}px`);
+  view.style.setProperty('--column', `${Math.max(h * framed, Math.min(640, innerWidth - 32))}px`);
 }
 
 // Lets the floor slide away or back, for as long as that takes.
@@ -526,7 +543,7 @@ function slideFloor() {
 export function open(piece, { instant = false } = {}) {
   if (current) return;
   if (!instant) slideFloor();
-  closing?.(); // reopening mid-close: land the last one first
+  closing?.(false); // reopening mid-close: land the last one first
   const from = piece.frame.getBoundingClientRect();
 
   view.hidden = false;
@@ -548,14 +565,14 @@ export function open(piece, { instant = false } = {}) {
 
   // It arrives finished, as it hung on the wall: replaying it would mean it
   // vanishing first, which is just the pop-in rule 3.7 forbids.
-  const done = () => backButton.focus({ preventScroll: true });
+  const done = () => { if (current?.piece === piece) backButton.focus({ preventScroll: true }); };
   if (instant) return done();
 
   const to = stage.getBoundingClientRect();
   stage.animate([
     { transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width})` },
     { transform: 'none' },
-  ], { duration: FLY_MS, easing: EASE }).finished.then(done);
+  ], { duration: FLY_MS, easing: EASE }).finished.then(done, () => {}); // cut short by closing it
 }
 
 export function close() {
@@ -567,7 +584,7 @@ export function close() {
 
   for (const node of piece.svg.querySelectorAll('.is-lit')) node.classList.remove('is-lit');
 
-  const finish = () => {
+  const finish = (refocus = true) => {
     if (closing !== finish) return;
     closing = null;
     stage.getAnimations().forEach(a => a.cancel());
@@ -578,7 +595,7 @@ export function close() {
     view.hidden = true;
     stage.style.transform = '';
     panel.innerHTML = '';
-    piece.frame.focus({ preventScroll: true });
+    if (refocus) piece.frame.focus({ preventScroll: true });
   };
 
   closing = finish;
@@ -591,7 +608,7 @@ export function close() {
   stage.animate([
     { transform: 'none' },
     { transform: `translate(${to.left - from.left}px, ${to.top - from.top}px) scale(${to.width / from.width})` },
-  ], { duration: FLY_MS, easing: EASE, fill: 'forwards' }).finished.then(finish, () => {});
+  ], { duration: FLY_MS, easing: EASE, fill: 'forwards' }).finished.then(() => finish(), () => {});
 }
 
 export function onBack(handler) {
