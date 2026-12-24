@@ -78,9 +78,21 @@ const REPLAY_ICON = `<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" str
 const INSPECT_ICON = `<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor"
   stroke-width="1.6" stroke-linecap="round"><circle cx="6.8" cy="6.8" r="4.6"/><path d="m10.3 10.3 4 4"/></svg>`;
 
-const scenes = await Promise.all(PAINTINGS.map(name => import(`../scenes/${name}.js`).then(m => m.default)));
+// A painting whose file doesn't arrive is tried once more, under a new address
+// since a browser may remember the failure. If that fails too, it's left off
+// the wall and the rest hang without it.
+async function fetchScene(name) {
+  const file = `../scenes/${name}.js`;
+  try {
+    return (await import(file).catch(() => import(`${file}?again`))).default;
+  } catch (error) {
+    console.warn(`${name} couldn't be loaded, so it isn't on the wall.`, error);
+    return null;
+  }
+}
+const scenes = await Promise.all(PAINTINGS.map(fetchScene));
 
-const pieces = scenes.map((scene, i) => hang(PAINTINGS[i], scene));
+const pieces = PAINTINGS.flatMap((name, i) => (scenes[i] ? [hang(name, scenes[i])] : []));
 
 // ---------------------------------------------------------------------------
 // Hanging the paintings
@@ -237,6 +249,7 @@ function playArrivals() {
 // the narrower one, and a wide painting beside a narrow one shows a little
 // more. A small screen shows as much as fits.
 function space() {
+  if (!pieces.length) return;
   const view = gallery.clientWidth;
   // Never so close that a painting covers its neighbour's wall label.
   const placard = pieces[0].bay.querySelector('.placard');
@@ -590,9 +603,11 @@ function arrive() {
     { duration: ARRIVE.slide, delay, easing: LANDING, fill: 'backwards' },
   );
   // From just past the edge of the screen, its cone of light included.
-  const { bay } = pieces[0];
-  const light = Math.max((bay.querySelector('.lamp').offsetWidth - bay.offsetWidth) / 2, 0);
-  slide(bay, `${Math.max(gallery.clientWidth - bay.offsetLeft + light, 0)}px, 0`);
+  if (pieces.length) {
+    const { bay } = pieces[0];
+    const light = Math.max((bay.querySelector('.lamp').offsetWidth - bay.offsetWidth) / 2, 0);
+    slide(bay, `${Math.max(gallery.clientWidth - bay.offsetLeft + light, 0)}px, 0`);
+  }
   slide(map, `0, ${innerHeight - map.getBoundingClientRect().top + 24}px`, ARRIVE.rulebook);
   for (const el of [stepForward, keys]) {
     el.animate([{ opacity: 0, offset: 0 }], { duration: ARRIVE.fade, delay: ARRIVE.controls, easing: 'ease', fill: 'backwards' });
