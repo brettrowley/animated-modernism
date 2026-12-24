@@ -128,7 +128,7 @@ body {
 
 .intro h1 {
   margin: 0 0 0.55em;
-  font-size: clamp(40px, 5vw, 84px);
+  font-size: clamp(40px, 5vw, 72px); /* no larger, so it keeps to one line */
   font-weight: 300;
   line-height: 1.02;
   letter-spacing: -0.01em;
@@ -151,6 +151,7 @@ body {
 
 .intro .cue { margin-top: 0.6em; }
 .next {
+  position: relative;
   font: inherit;
   font-weight: 500;
   font-size: clamp(15px, 1.2vw, 19px);
@@ -161,11 +162,22 @@ body {
   padding: 0;
   cursor: pointer;
 }
+.next::after { content: ''; position: absolute; inset: -11px -12px; } /* room for a finger */
 .next span {
   display: inline-block;
   transition: transform 0.2s ease;
 }
 .next:hover span, .next:focus-visible span { transform: translateX(4px); }
+
+/* A small phone, or one on its side, has little wall for all this. If it still
+   doesn't fit, it starts from the title and scrolls. */
+@media (max-width: 720px) and (max-height: 700px), (max-height: 480px) {
+  .intro { justify-content: safe center; overflow-y: auto; scrollbar-width: none; }
+  .intro h1 { font-size: 32px; margin-bottom: 0.4em; }
+  .intro .lede { font-size: 16px; line-height: 1.35; }
+  .intro p { font-size: 14px; margin-bottom: 0.7em; }
+  .intro .cue { margin: 0 0 12px; }
+}
 
 /* ------------------------------------------------------------------------- */
 /* A painting and its light */
@@ -1302,7 +1314,7 @@ body.is-reading .exit-sign { opacity: 0; pointer-events: none; }
 
 @media (max-width: 720px) {
   .sheet { grid-template-columns: 1fr; grid-template-rows: auto auto minmax(0, 1fr); }
-  .byline { max-width: 19em; }
+  .byline { max-width: min(19em, 100% - 44px); } /* clear of the close button */
   .sheet-nav {
     flex-direction: row;
     overflow-x: auto;
