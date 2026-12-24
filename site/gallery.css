@@ -1,4 +1,4 @@
-/* The gallery: a wall of paintings that scrolls sideways, each under its own
+/* The gallery: a wall of paintings that moves sideways, each under its own
    picture light, above a strip of floor. Everything is flat geometry, like the
    paintings; grain is the one texture, on the lights and the floor. */
 
@@ -16,6 +16,9 @@
   --exit: #0A7F45;      /* safety green, as on an exit sign */
   --accent: #B2452C;    /* the playhead's red, and the guide's current section */
   --pink: #FF2D87;
+  --cover: #C8371F;     /* the Rulebook's cover */
+  --cover-ink: #FFF6EA;
+  --shade: rgb(28 26 24 / 0.5); /* behind the arrows and other small controls */
   --serif: 'Source Serif 4', Georgia, serif;
   --frame: #0E0D0C;
 
@@ -25,6 +28,11 @@
   --intro-w: min(680px, calc(100vw - 32px));
 
   --floor-h: clamp(48px, 17dvh, 190px);
+  /* Looking down at the Rulebook, this much wall stays in view above the
+     floor. On the floor, the sheet lies this far from the floor's edge, seen
+     from the wall and from above alike. */
+  --horizon: 11dvh;
+  --sheet-inset: clamp(24px, 6dvh, 72px);
   --wall-h: calc(100dvh - var(--floor-h));
   /* Every painting hangs at the same height; their widths follow their own
      proportions. */
@@ -52,34 +60,35 @@ body {
 }
 
 /* ------------------------------------------------------------------------- */
-/* The scrolling wall */
+/* The wall. It moves sideways only when site/gallery.js moves it. */
 
 .gallery {
   height: 100dvh;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scroll-snap-type: x mandatory;
-  scrollbar-width: none;
-  overscroll-behavior-x: contain;
+  overflow: hidden;
   outline: none;
 }
-.gallery::-webkit-scrollbar { display: none; }
+/* A sideways swipe is ours (site/gallery.js); pinching to zoom stays. */
+.gallery, .step, .sheet-open { touch-action: pan-y pinch-zoom; }
 
 .track {
   position: relative;
   display: flex;
   width: max-content;
+  min-width: 100%; /* so the floor fills the screen before the paintings hang */
   height: 100%;
   overflow: clip; /* the floor sliding away mustn't make the wall scroll */
   /* Room before the introduction: half what would centre it, so it sits a
      little left of the middle. The gaps between paintings, and the room after
      the last, are set by site/gallery.js. */
   padding-left: max(16px, calc((100vw - var(--intro-w)) / 4));
+  /* Kept as a ready-made picture, so the browser slides it rather than redrawing
+     it each frame: it wouldn't by itself, as the wall can't be scrolled. */
+  will-change: transform;
 }
 
 /* The floor: grey-washed planks running along the wall, narrowing into the
-   distance, drawn by site/gallery.js with the woodcut's grain generator. It
-   scrolls with the wall, so the boards move with you. */
+   distance, drawn by site/floor.js with the woodcut's grain generator. It
+   moves with the wall, so the boards move with you. */
 .floor {
   position: absolute;
   inset: auto 0 0 0;
@@ -113,14 +122,13 @@ body {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  scroll-snap-align: center;
   transition: opacity 0.5s ease;
 }
-.intro:not(.is-centred) { opacity: 0.25; }
+.intro:not(.is-centred) { opacity: 0.12; }
 
 .intro h1 {
   margin: 0 0 0.55em;
-  font-size: clamp(40px, 5vw, 84px);
+  font-size: clamp(40px, 5vw, 72px); /* no larger, so it keeps to one line */
   font-weight: 300;
   line-height: 1.02;
   letter-spacing: -0.01em;
@@ -143,6 +151,7 @@ body {
 
 .intro .cue { margin-top: 0.6em; }
 .next {
+  position: relative;
   font: inherit;
   font-weight: 500;
   font-size: clamp(15px, 1.2vw, 19px);
@@ -153,11 +162,22 @@ body {
   padding: 0;
   cursor: pointer;
 }
+.next::after { content: ''; position: absolute; inset: -11px -12px; } /* room for a finger */
 .next span {
   display: inline-block;
   transition: transform 0.2s ease;
 }
 .next:hover span, .next:focus-visible span { transform: translateX(4px); }
+
+/* A small phone, or one on its side, has little wall for all this. If it still
+   doesn't fit, it starts from the title and scrolls. */
+@media (max-width: 720px) and (max-height: 700px), (max-height: 480px) {
+  .intro { justify-content: safe center; overflow-y: auto; scrollbar-width: none; }
+  .intro h1 { font-size: 32px; margin-bottom: 0.4em; }
+  .intro .lede { font-size: 16px; line-height: 1.35; }
+  .intro p { font-size: 14px; margin-bottom: 0.7em; }
+  .intro .cue { margin: 0 0 12px; }
+}
 
 /* ------------------------------------------------------------------------- */
 /* A painting and its light */
@@ -171,7 +191,6 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  scroll-snap-align: center;
 }
 
 .hang {
@@ -202,6 +221,13 @@ body {
   clip-path: polygon(39% 0, 61% 0, 100% 100%, 0 100%);
   -webkit-mask-image: linear-gradient(to bottom, #000 10%, rgb(0 0 0 / 0.5) 55%, transparent 92%);
   mask-image: linear-gradient(to bottom, #000 10%, rgb(0 0 0 / 0.5) 55%, transparent 92%);
+  transition: clip-path 0.45s cubic-bezier(0.16, 0.8, 0.3, 1);
+}
+/* A light comes on as its painting is about to play for the first time, and
+   stays on (site/gallery.js). The beam drops from the lamp along its own
+   edges, braking as it lands. With reduced motion, they're all on. */
+@media not all and (prefers-reduced-motion: reduce) {
+  .bay:not(.is-lit) .lamp :is(.cone, .cone-grain) { clip-path: polygon(39% 0, 61% 0, 61% 0, 39% 0); }
 }
 .lamp .cone { background: rgb(var(--light) / 0.8); }
 .lamp .cone-grain {
@@ -229,11 +255,12 @@ body {
   box-shadow:
     0 calc(var(--art-h) * 0.02) calc(var(--art-h) * 0.05) rgb(60 40 20 / 0.20),
     0 1px 2px rgb(60 40 20 / 0.25);
-  transition: translate 0.25s ease, box-shadow 0.25s ease;
+  transition: box-shadow 0.25s ease;
 }
-/* Only the painting in the middle lifts: the others are a step away. */
-.frame.is-centred:hover, .frame:focus-visible {
-  translate: 0 -2px;
+/* Only the painting in the middle answers the pointer: the others are a step
+   away. Its shadow deepens but it stays put, since it starts to play just as
+   it arrives, and a nudge then would show. */
+.frame.is-centred:hover {
   box-shadow:
     0 calc(var(--art-h) * 0.04) calc(var(--art-h) * 0.09) rgb(60 40 20 / 0.24),
     0 1px 2px rgb(60 40 20 / 0.25);
@@ -242,12 +269,46 @@ body {
   outline: 2px solid var(--ink);
   outline-offset: 4px;
 }
+/* Reached with the arrow keys, its place in the middle says it's the one; a
+   ring round every painting on the way would read as a second frame. Tabbing
+   to it still shows the ring. */
+.is-arrived:focus-visible { outline: none; }
 
 .frame svg {
   display: block;
   width: min(calc(var(--art-h) * var(--ar)), calc(100vw - 72px));
   height: auto;
   aspect-ratio: var(--ar);
+  /* Each painting is its own picture too: its glass is blended once, not again
+     for every step the wall takes. */
+  isolation: isolate;
+  will-change: transform;
+}
+
+/* The painting's bare ground, faded in over it before it plays. */
+.frame .cover {
+  position: absolute;
+  inset: var(--frame-w);
+  opacity: 0;
+  will-change: opacity;
+  pointer-events: none;
+}
+
+/* Until its light comes on, a painting hangs in shade: a warm dark layer over
+   it, not see-through paint, which would let the wall show. It clears as the
+   beam reaches it, and is kept light enough that the painting still invites. */
+.frame::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgb(38 26 16);
+  opacity: 0;
+  will-change: opacity;
+  pointer-events: none;
+  transition: opacity 0.4s ease-out 0.08s;
+}
+@media not all and (prefers-reduced-motion: reduce) {
+  .bay:not(.is-lit) .frame::after { opacity: 0.3; }
 }
 
 /* Glass blending, as in the player: each <use> composites against what's
@@ -286,6 +347,12 @@ body {
   flex-direction: column;
   align-items: center;
   gap: 2px;
+  transition: opacity 0.5s ease;
+}
+/* Nothing to replay or inspect until it's been seen (site/gallery.js). With
+   reduced motion it never plays by itself, so they're always there. */
+@media not all and (prefers-reduced-motion: reduce) {
+  .bay:not(.is-seen) .actions { opacity: 0; visibility: hidden; }
 }
 .replay,
 .inspect {
@@ -310,10 +377,22 @@ body {
 .inspect svg { width: 13px; height: 13px; }
 .bay:hover :is(.replay, .inspect),
 :is(.replay, .inspect):focus-visible { opacity: 1; color: var(--ink); }
+/* Both wake together; the underline says which one a click would press. */
+:is(.replay, .inspect) span {
+  text-decoration: underline 1.5px transparent;
+  text-underline-offset: 4px;
+  transition: text-decoration-color 0.15s ease;
+}
+:is(.replay, .inspect):hover span { text-decoration-color: currentColor; }
 :is(.replay, .inspect):focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
 @media (hover: none) {
   .replay, .inspect { opacity: 0.75; }
 }
+
+/* Arriving: held back until the room has been seen (site/gallery.js). */
+body.is-arriving .bay,
+body.is-arriving:not(.is-reading) .sheet { visibility: hidden; }
+body.is-arriving :is(.step, .keys) { opacity: 0; }
 
 .noscript {
   position: fixed;
@@ -370,17 +449,95 @@ body {
 
 
 /* ------------------------------------------------------------------------- */
+/* Finding your way: arrows over the neighbouring paintings, and the keys, low
+   on the wall. */
+
+.step {
+  position: fixed;
+  z-index: 2;
+  top: var(--art-mid, 50%);
+  translate: 0 -50%;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  color: #FFF;
+  background: var(--shade);
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  transition: opacity 0.35s ease, background 0.2s ease, visibility 0.35s;
+}
+.step-back { left: clamp(10px, 1.8vw, 28px); }
+.step-on { right: clamp(10px, 1.8vw, 28px); }
+.step svg { width: 22px; height: 22px; transition: translate 0.2s ease; }
+.step:hover, .step:focus-visible { background: rgb(28 26 24 / 0.72); }
+.step-back:hover svg { translate: -2px 0; }
+.step-on:hover svg { translate: 2px 0; }
+.step:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.step:not(.is-shown),
+body:is(.is-focused, .is-reading) .step { opacity: 0; visibility: hidden; }
+
+/* Which keys do what: only where there's likely a keyboard. It dims once
+   you're at a painting, however you got there. */
+.keys {
+  position: fixed;
+  z-index: 2;
+  right: clamp(12px, 2vw, 28px); /* the side the paintings come in from */
+  bottom: calc(var(--floor-h) + clamp(6px, 4dvh - 18px, 16px)); /* closer to the floor in a short window */
+  margin: 0;
+  display: flex;
+  flex-direction: row-reverse; /* Browse keeps its place at the edge; Inspect joins it */
+  gap: 16px;
+  font-size: 12.5px;
+  line-height: 1;
+  color: rgb(28 26 24 / 0.72);
+  pointer-events: none;
+  transition: opacity 0.35s ease;
+}
+.keys span { display: inline-flex; align-items: center; gap: 4px; }
+.keys kbd {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  display: inline-grid;
+  place-items: center;
+  font: inherit;
+  font-size: 11.5px;
+  color: #FFF;
+  background: var(--shade);
+  border-radius: 3px;
+  transition: background 0.18s ease;
+}
+.keys kbd:last-of-type { margin-right: 3px; }
+.keys kbd.is-pressed { background: rgb(28 26 24 / 0.8); }
+.keys-inspect { transition: opacity 0.35s ease; }
+.keys:not(.at-painting) .keys-inspect { opacity: 0; }
+.keys.at-painting { opacity: 0.4; }
+body:is(.is-focused, .is-reading) .keys { opacity: 0; }
+@media not all and (hover: hover) and (pointer: fine) { .keys { display: none; } }
+@media (max-height: 500px) { .keys { display: none; } } /* no wall to spare */
+
+/* On a phone a painting fills the width, so the arrows drop below it. */
+@media (max-width: 520px) {
+  .step { top: var(--actions-mid, 50%); }
+}
+
+/* ------------------------------------------------------------------------- */
 /* The focused view */
 
 /* The wall steps back: the paintings fade and the floor slides away. */
 .bay, .intro {
   transition: opacity 0.5s ease;
 }
-.floor { transition: translate 0.7s cubic-bezier(0.65, 0, 0.35, 1); }
+/* The floor, and the Rulebook's on it, slide only as a painting opens or closes
+   (site/focus.js). At any other time, a change in the window's height, even as
+   the page loads, would set them sliding too. */
+body.is-stepping :is(.floor, .guide-floor) { transition: translate 0.7s cubic-bezier(0.65, 0, 0.35, 1); }
 body.is-focused .bay,
 body.is-focused .intro { opacity: 0; }
 body.is-focused .floor { translate: 0 100%; }
-body.is-focused .gallery { overflow: hidden; }
 
 .focus {
   position: fixed;
@@ -392,6 +549,7 @@ body.is-focused .gallery { overflow: hidden; }
      proportions close up and flies without changing weight. */
   --frame-w: max(4px, calc(var(--art-h) * 0.04));
   --chip: #D6CCBB;
+  --chip-hover: #B8A78F;
   --lane: #C9BCAD;
   --bar: #4A4340;
 }
@@ -678,9 +836,13 @@ body.is-focused .gallery { overflow: hidden; }
 }
 .badge svg { width: 13px; height: 13px; opacity: 0.6; }
 .badge:hover svg, .badge[aria-expanded='true'] svg { opacity: 1; }
-.badge[aria-expanded='true'] { background: var(--ink); color: var(--wall); }
+@media (hover: hover) {
+  .details .badge:hover { background: var(--chip-hover); }
+}
+.details .badge[aria-expanded='true'] { background: var(--ink); color: var(--wall); }
 
-/* The target badge: a toggle that shows the row's shapes on the painting. */
+/* The target badge: it shows the row's shapes on the painting while the pointer
+   is on it, tinted with their pink, and keeps them lit once pressed. */
 .details .target {
   display: inline-grid;
   place-items: center;
@@ -692,7 +854,9 @@ body.is-focused .gallery { overflow: hidden; }
   color: var(--muted);
 }
 .target svg { width: 16px; height: 16px; }
-.details .target:hover { color: var(--ink); }
+@media (hover: hover) {
+  .details .target:hover { background: color-mix(in srgb, var(--pink) 45%, var(--chip)); color: var(--ink); }
+}
 .details .target[aria-pressed='true'] { background: var(--pink); color: #FFF; }
 
 /* The reason opens downwards from its row, pushing the rest down. */
@@ -724,7 +888,7 @@ body.is-focused .gallery { overflow: hidden; }
 .rules {
   margin-top: clamp(40px, 7vh, 72px);
   padding: 20px 22px 18px;
-  background: var(--chip);
+  border: 1px solid rgb(28 26 24 / 0.2);
 }
 .rules h2 {
   margin: 0 0 14px;
@@ -764,9 +928,9 @@ body.is-focused .gallery { overflow: hidden; }
   color: var(--muted);
 }
 .rules .note {
-  margin: 16px 0 0;
-  padding-top: 12px;
-  border-top: 1px solid rgb(28 26 24 / 0.12);
+  margin: 0 0 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid rgb(28 26 24 / 0.12);
   font-family: var(--serif);
   font-size: 13.5px;
   line-height: 1.5;
@@ -821,9 +985,9 @@ body.is-focused .gallery { overflow: hidden; }
 
 
 /* ------------------------------------------------------------------------- */
-/* The Rulebook: a printed guide on the floor. Opening it, the visitor looks
-   down: the floor rises to fill the view, a strip of wall left at the top,
-   and a sheet comes up with it. */
+/* The Rulebook: a printed museum map on the floor, its header in view from the
+   wall. Opening it, the visitor looks down: the floor rises to fill the view,
+   a strip of wall left at the top, with the sheet lying on it. */
 
 .rulebook-link {
   color: inherit;
@@ -833,94 +997,196 @@ body.is-focused .gallery { overflow: hidden; }
 }
 .rulebook-link:hover { color: var(--ink); }
 
-.read-rulebook {
-  display: inline-block;
-  margin-top: 14px;
-  font-family: Jost, 'Futura', system-ui, sans-serif;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ink);
-  text-decoration: none;
+/* At the end of a painting's notes, a button in the Rulebook's colours. It
+   looks down to the Rulebook on the floor (site/rulebook.js). */
+.details .rulebook-button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 84px;
+  margin-top: 18px;
+  padding: 0 20px;
+  overflow: hidden;
+  color: var(--cover-ink);
+  background: var(--cover);
+  border: 0;
+  border-radius: 6px; /* a button's corners, where the sheet's are square */
+  text-align: left;
+  transition: translate 0.2s ease, box-shadow 0.2s ease;
 }
-.read-rulebook span { display: inline-block; transition: translate 0.2s ease; }
-.read-rulebook:hover span { translate: 4px 0; }
+.rulebook-button::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: var(--noise);
+  opacity: calc(var(--grain) * 1.4);
+}
+.rulebook-button b {
+  position: relative;
+  z-index: 1;
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+@media (max-width: 520px) { .rulebook-button b { font-size: 23px; } }
+.rulebook-button .arrow { display: inline-block; transition: translate 0.2s ease; }
+.rulebook-button:hover .arrow { translate: 4px 0; }
+.rulebook-button:hover { translate: 0 -3px; box-shadow: 0 6px 16px rgb(30 20 20 / 0.25); }
+.rulebook-button:active { translate: 0 0; box-shadow: none; }
 
 .guide {
   position: fixed;
   inset: 0;
   z-index: 5;
   overflow: clip; /* never scrolls, even when something inside asks it to */
-  --paper: #D3CAB8;
+  pointer-events: none;
+  --paper: #ECE7DA; /* bone: paler and cooler than the wall */
 }
+body.is-reading .guide { pointer-events: auto; }
+
+/* The floor and the sheet on it, moving as one. At rest its edge lies exactly
+   on the floor's; it leaves with the floor when a painting comes close. */
 .guide-floor {
   position: absolute;
-  inset: var(--horizon, 11dvh) 0 0;
+  inset: var(--horizon) 0 0;
+  translate: 0 calc(100dvh - var(--floor-h) - var(--horizon));
+}
+body.is-focused .guide-floor { translate: 0 calc(100dvh - var(--horizon)); }
+body.is-reading .guide-floor { translate: 0 0; }
+
+/* The floor seen from above, fading in over the wall's own as they rise... */
+.guide-ground {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
   background: var(--floor);
   border-top: 2px solid var(--floor-edge);
-  box-shadow: 0 -10px 30px rgb(40 30 30 / 0.12);
+  opacity: 0;
 }
+body.is-reading .guide-ground { opacity: 1; }
 .guide-grain { position: absolute; top: 0; left: 0; }
-.guide-floor::after {
+/* ...and the part of it that starts below the screen, always there. */
+.guide-below {
+  position: absolute;
+  inset: var(--floor-h) 0 0;
+  background: var(--floor);
+}
+.guide-ground::after,
+.guide-below::after {
   content: '';
   position: absolute;
   inset: 0;
   background-image: var(--noise);
   opacity: calc(0.15 + var(--grain) * 1.4);
-  pointer-events: none;
 }
 
 /* The sheet: paper with the riso grain, a little shadow where it lies. */
 .sheet {
   position: absolute;
   z-index: 1;
-  top: clamp(24px, 6dvh, 72px);
+  top: var(--sheet-inset);
   left: 50%;
   translate: -50% 0;
   width: min(1100px, calc(100vw - 32px));
   bottom: 0;
   display: grid;
-  grid-template-columns: minmax(150px, 230px) minmax(0, 1fr);
+  /* The chapters' column fits the longest title in bold on one line. */
+  grid-template-columns: calc(clamp(20px, 4vw, 56px) + 248px) minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   background: var(--paper);
-  box-shadow: 0 2px 0 rgb(0 0 0 / 0.06), 0 18px 40px rgb(30 20 20 / 0.28);
+  box-shadow: 0 2px 0 rgb(0 0 0 / 0.06), 0 6px 24px rgb(30 20 20 / 0.3);
   color: var(--ink);
+  transition: translate 0.25s ease;
 }
+/* From the wall, the whole sheet is the way in, and lifts to say so. */
+.sheet > .sheet-open {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  padding: 0;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.sheet-open:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+body:is(.is-reading, .is-focused) .sheet-open { display: none; }
+.sheet:has(.sheet-open:is(:hover, :focus-visible)) { translate: -50% -8px; }
+
+/* The cover: flat shapes on red. Sized by the screen's height, like the
+   floor, so the title always shows from the wall. */
 .sheet-head {
   grid-column: 1 / -1;
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 24px;
-  padding: clamp(24px, 4vw, 48px) clamp(20px, 4vw, 56px) clamp(16px, 2.5vw, 28px);
+  overflow: hidden;
+  min-height: clamp(84px, 18dvh, 180px);
+  padding: clamp(8px, 1.8dvh, 22px) clamp(20px, 4vw, 56px) 20px;
+  color: var(--cover-ink);
+  background: var(--cover);
 }
+.sheet-head::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: var(--noise);
+  opacity: calc(var(--grain) * 1.4);
+  pointer-events: none;
+}
+.sheet-art {
+  position: absolute;
+  top: 0;
+  right: 0;
+  height: 100%;
+  aspect-ratio: 520 / 170;
+}
+/* With less room, only the art's blue corner, clear of the title. */
+@media (max-width: 1000px) {
+  .sheet-art { height: 75%; aspect-ratio: 150 / 170; }
+  .sheet-art > :not(.corner) { display: none; }
+}
+.sheet-title { position: relative; z-index: 1; }
 .sheet-head h2 {
   margin: 0;
-  font-size: clamp(36px, 5vw, 68px);
+  font-size: clamp(28px, min(5dvh, 9.5vw), 56px);
   font-weight: 600;
   line-height: 1;
   letter-spacing: -0.01em;
 }
 .byline {
-  margin: 12px 0 0;
-  font-size: clamp(14px, 1.3vw, 17px);
-  color: var(--muted);
+  margin: clamp(4px, 0.7dvh, 10px) 0 0;
+  font-size: 15px;
+  line-height: 1.35;
 }
 
 .sheet-close {
-  flex: none;
-  width: 48px;
-  height: 48px;
-  margin: -4px -6px 0 0;
+  position: absolute;
+  z-index: 2;
+  top: 14px;
+  right: 14px;
+  width: 44px;
+  height: 44px;
   display: grid;
   place-items: center;
-  color: #8A8279;
-  background: none;
+  padding: 0;
+  color: #FFF;
+  background: rgb(28 26 24 / 0.6);
   border: 0;
+  border-radius: 50%;
   cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.3s ease, background 0.2s ease, visibility 0.3s;
 }
-.sheet-close svg { width: 38px; height: 38px; }
-.sheet-close:hover { color: var(--ink); }
-.sheet-close:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+body.is-reading .sheet-close {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.4s ease 0.45s, background 0.2s ease;
+}
+.sheet-close svg { width: 24px; height: 24px; }
+.sheet-close:hover { background: rgb(28 26 24 / 0.85); }
+.sheet-close:focus-visible { outline: 2px solid var(--cover-ink); outline-offset: 2px; }
 
 /* The paper's grain, lighter than the floor's. */
 .sheet::before {
@@ -938,13 +1204,14 @@ body.is-focused .gallery { overflow: hidden; }
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 0 0 32px clamp(20px, 4vw, 56px);
+  padding: 24px 0 32px clamp(20px, 4vw, 56px);
   border-right: 1.5px solid rgb(28 26 24 / 0.2);
   overflow-y: auto;
 }
 .sheet-nav button {
   position: relative;
   text-align: left;
+  white-space: nowrap;
   font: inherit;
   font-size: 17px;
   color: var(--ink);
@@ -971,7 +1238,7 @@ body.is-focused .gallery { overflow: hidden; }
 .sheet-page {
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 clamp(20px, 4vw, 56px) 64px clamp(20px, 3vw, 40px);
+  padding: 28px clamp(20px, 4vw, 56px) 64px clamp(20px, 3vw, 40px);
   font-family: 'Source Serif 4', Georgia, serif;
   font-size: 16px;
   line-height: 1.6;
@@ -1047,13 +1314,14 @@ body.is-reading .exit-sign { opacity: 0; pointer-events: none; }
 
 @media (max-width: 720px) {
   .sheet { grid-template-columns: 1fr; grid-template-rows: auto auto minmax(0, 1fr); }
+  .byline { max-width: min(19em, 100% - 44px); } /* clear of the close button */
   .sheet-nav {
     flex-direction: row;
     overflow-x: auto;
     /* Swipe to scroll; no scrollbar to clash with the current-section bar. */
     scrollbar-width: none;
     gap: 2px;
-    padding: 0 20px 10px;
+    padding: 12px 20px 10px;
     border-right: 0;
     border-bottom: 1.5px solid rgb(28 26 24 / 0.2);
   }
@@ -1064,4 +1332,10 @@ body.is-reading .exit-sign { opacity: 0; pointer-events: none; }
   /* A wide table scrolls on its own, rather than the whole page. */
   .sheet-page table { display: block; overflow-x: auto; font-size: 13px; }
   .entry-body { padding-left: 0; }
+}
+
+/* Where the byline wouldn't fit on the floor, it arrives with the sheet. */
+@media (max-width: 720px), (max-height: 640px) {
+  .byline { opacity: 0; transition: opacity 0.3s ease; }
+  body.is-reading .byline { opacity: 1; transition-delay: 0.3s; }
 }

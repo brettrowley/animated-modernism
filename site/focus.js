@@ -14,6 +14,9 @@ const EASE = 'cubic-bezier(0.65, 0, 0.35, 1)'; // eases out of rest, brakes into
 
 const DURATIONS = [3, 4, 5, 6];
 
+// The Rulebook's cover art, for the button at the end of the notes.
+const COVER_ART = document.querySelector('.sheet-art').outerHTML.replaceAll('sheet-overlap', 'button-overlap');
+
 // The transport's three faces.
 const ICONS = {
   play: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 3.5v13l11-6.5z" fill="currentColor"/></svg>',
@@ -38,6 +41,7 @@ let closing = null;  // finishes a close still in flight, if there is one
 export function isOpen() {
   return current !== null;
 }
+export const openPiece = () => current?.piece ?? null;
 
 // ---------------------------------------------------------------------------
 // Playback at any length
@@ -161,7 +165,7 @@ function build(piece) {
               <span class="name">${f.label}</span>
               <span class="tags">
                 <button type="button" class="target" aria-pressed="false"
-                  aria-label="Show the ${f.label.toLowerCase()} on the painting" title="Show on the painting">${TARGET_ICON}</button>
+                  aria-label="Show the ${f.label.toLowerCase()} on the painting" title="Click to keep them highlighted">${TARGET_ICON}</button>
                 <button type="button" class="badge" aria-expanded="false" aria-controls="why-${i}"
                   aria-label="${f.motion}: why this motion">${f.motion}${INFO_ICON}</button>
                 ${f.ids.length > COLLAPSE_OVER ? `<button type="button" class="expand" aria-expanded="false"
@@ -191,6 +195,7 @@ function build(piece) {
     </div>
     ${details?.visible ? `
     <section class="rules" aria-labelledby="rules-heading">
+      <p class="note">${details.note}</p>
       <h2 id="rules-heading">Rules most visible in this painting</h2>
       <ol>${details.visible.map(([n, where]) => `
         <li>
@@ -199,8 +204,9 @@ function build(piece) {
           <span class="where">${where}</span>
         </li>`).join('')}
       </ol>
-      <p class="note">${details.note}</p>
-      <a href="#" class="read-rulebook" data-rulebook="3-how-a-shape-moves">Read the Rulebook <span aria-hidden="true">→</span></a>
+      <button type="button" class="rulebook-button" data-rulebook="3-how-a-shape-moves">
+        ${COVER_ART}<b>Read the Rulebook <span class="arrow" aria-hidden="true">→</span></b>
+      </button>
     </section>` : ''}`;
 
   const lengthButtons = [...panel.querySelectorAll('.lengths button')];
@@ -308,10 +314,23 @@ function build(piece) {
   const choose = length => {
     chosen = length;
     player.length = length;
-    for (const b of lengthButtons) b.setAttribute('aria-checked', String(Number(b.dataset.length) === length));
+    for (const b of lengthButtons) {
+      const on = Number(b.dataset.length) === length;
+      b.setAttribute('aria-checked', String(on));
+      b.tabIndex = on ? 0 : -1;
+    }
     if (!player.isPlaying()) player.refresh();
   };
   for (const b of lengthButtons) b.addEventListener('click', () => choose(Number(b.dataset.length)));
+  // One stop for Tab, then the arrow keys choose, as in any set of radios.
+  panel.querySelector('.lengths').addEventListener('keydown', event => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const next = lengthButtons.at((DURATIONS.indexOf(chosen) + step) % lengthButtons.length);
+    choose(Number(next.dataset.length));
+    next.focus();
+  });
   choose(fallback);
   drawBars();
 
@@ -442,8 +461,9 @@ function build(piece) {
   // The playhead runs the full height of the rows, however they open.
   new ResizeObserver(placePlayhead).observe(board);
 
-  // A row's target badge is a toggle: it shows the row's shapes on the
-  // painting in pink until it's pressed again. One row at a time.
+  // A row's target badge shows the row's shapes on the painting in pink: while
+  // the pointer is on it, or, once pressed, until it's pressed again. One row
+  // at a time; hovering over another shows that one instead, for as long.
   const svg = piece.svg;
   const prefix = `${name}-`;
   // A shape's own planes, and any overlap that recolours it where it meets
@@ -457,8 +477,11 @@ function build(piece) {
     for (const node of svg.querySelectorAll('.is-lit')) node.classList.remove('is-lit');
     if (ids) for (const node of shapesOf(ids)) node.classList.add('is-lit');
   };
+  target(null); // nothing left lit from the last time it was open
   const targets = [...panel.querySelectorAll('.target')];
+  let kept = null; // the pressed row's shapes
   const untarget = () => {
+    kept = null;
     target(null);
     for (const t of targets) t.setAttribute('aria-pressed', 'false');
   };
@@ -470,7 +493,15 @@ function build(piece) {
       untarget();
       if (!on) return;
       button.setAttribute('aria-pressed', 'true');
-      target(ids);
+      kept = ids;
+      target(kept);
+    });
+    // A finger doesn't hover: there, a tap is only a press.
+    button.addEventListener('pointerenter', event => {
+      if (event.pointerType !== 'touch') target(ids);
+    });
+    button.addEventListener('pointerleave', event => {
+      if (event.pointerType !== 'touch') target(kept);
     });
   }
   resetButton.addEventListener('click', untarget);
@@ -492,15 +523,27 @@ function fit(scene) {
   const ratio = width / height;
   const maxW = wide.matches ? Math.min(innerWidth * 0.5, 820) : Math.min(innerWidth - 32, 760);
   const maxH = wide.matches ? innerHeight - 230 : innerHeight * 0.78; // clear of the Gallery sign
-  const h = Math.max(Math.min(maxH, 900, maxW / ratio / 1.08), 160);
+  // The moulding adds the same to the width whatever the painting's shape:
+  // twice --frame-w, which is 4% of the height.
+  const framed = ratio + 0.08;
+  const h = Math.max(Math.min(maxH, 900, maxW / framed), 160);
   view.style.setProperty('--art-h', `${h}px`);
   stage.style.setProperty('--ar', `${width} / ${height}`);
-  view.style.setProperty('--column', `${Math.max(h * ratio * 1.08, Math.min(640, innerWidth - 32))}px`);
+  view.style.setProperty('--column', `${Math.max(h * framed, Math.min(640, innerWidth - 32))}px`);
+}
+
+// Lets the floor slide away or back, for as long as that takes.
+let stepping = null;
+function slideFloor() {
+  clearTimeout(stepping);
+  document.body.classList.add('is-stepping');
+  stepping = setTimeout(() => document.body.classList.remove('is-stepping'), 800);
 }
 
 export function open(piece, { instant = false } = {}) {
   if (current) return;
-  closing?.(); // reopening mid-close: land the last one first
+  if (!instant) slideFloor();
+  closing?.(false); // reopening mid-close: land the last one first
   const from = piece.frame.getBoundingClientRect();
 
   view.hidden = false;
@@ -522,14 +565,14 @@ export function open(piece, { instant = false } = {}) {
 
   // It arrives finished, as it hung on the wall: replaying it would mean it
   // vanishing first, which is just the pop-in rule 3.7 forbids.
-  const done = () => backButton.focus({ preventScroll: true });
+  const done = () => { if (current?.piece === piece) backButton.focus({ preventScroll: true }); };
   if (instant) return done();
 
   const to = stage.getBoundingClientRect();
   stage.animate([
     { transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width})` },
     { transform: 'none' },
-  ], { duration: FLY_MS, easing: EASE }).finished.then(done);
+  ], { duration: FLY_MS, easing: EASE }).finished.then(done, () => {}); // cut short by closing it
 }
 
 export function close() {
@@ -541,7 +584,7 @@ export function close() {
 
   for (const node of piece.svg.querySelectorAll('.is-lit')) node.classList.remove('is-lit');
 
-  const finish = () => {
+  const finish = (refocus = true) => {
     if (closing !== finish) return;
     closing = null;
     stage.getAnimations().forEach(a => a.cancel());
@@ -552,10 +595,11 @@ export function close() {
     view.hidden = true;
     stage.style.transform = '';
     panel.innerHTML = '';
-    piece.frame.focus({ preventScroll: true });
+    if (refocus) piece.frame.focus({ preventScroll: true });
   };
 
   closing = finish;
+  slideFloor();
   view.classList.remove('is-open');
   document.body.classList.remove('is-focused');
   wall.inert = false;
@@ -564,7 +608,7 @@ export function close() {
   stage.animate([
     { transform: 'none' },
     { transform: `translate(${to.left - from.left}px, ${to.top - from.top}px) scale(${to.width / from.width})` },
-  ], { duration: FLY_MS, easing: EASE, fill: 'forwards' }).finished.then(finish, () => {});
+  ], { duration: FLY_MS, easing: EASE, fill: 'forwards' }).finished.then(() => finish(), () => {});
 }
 
 export function onBack(handler) {

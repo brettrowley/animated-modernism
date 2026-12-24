@@ -285,7 +285,7 @@ export const RULE_TITLES = {
   '3.24': "Surround a big gesture with motion",
   '3.25': "Quiet shapes get quiet motion",
   '3.26': "No dead tails",
-  '3.27': "An intro runs about 3–4 seconds, once",
+  '3.27': "An intro runs about 3–4 seconds",
   '3.28': "Visible starts ease out",
   '3.30': "One world, one physics",
   '3.31': "Close on the small lines; keep a flourish in the middle",
