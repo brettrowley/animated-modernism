@@ -1,12 +1,15 @@
-// The Rulebook, as a museum guide. Opening it is the visitor looking down:
-// the floor rises to fill the view, carrying a printed sheet with the
-// Rulebook on it. Closing it looks back up to wherever they were, the wall or
-// a painting close up.
+// The Rulebook, as a museum map. It lies on the floor, its header in view from
+// the wall. Opening it is the visitor looking down: the floor rises to fill
+// the view, and the sheet, lying on it, comes along. It's one sheet
+// throughout. Close to a painting the floor is out of view, but looking down
+// finds it, and the sheet, all the same. Closing it looks back up to wherever
+// they were.
 //
 // The text is site/guide.md: a visitor's edition of RULEBOOK.md, with only
 // its settled rules, in plain language. It's fetched and rendered when first
-// opened. Each numbered rule is a fold-out entry; a reference to a rule
-// elsewhere in the text opens that rule.
+// opened, or just before, when the pointer reaches a way in. Each numbered
+// rule is a fold-out entry; a reference to a rule elsewhere in the text opens
+// that rule.
 
 import { grain } from '../engine/grain.js';
 
@@ -15,11 +18,9 @@ const MARKED = 'https://cdn.jsdelivr.net/npm/marked@12.0.2/lib/marked.esm.js';
 const LOOK_MS = 900;
 const EASE = 'cubic-bezier(0.65, 0, 0.35, 1)';
 
-// How much wall stays in view above the floor once the visitor looks down.
-const HORIZON = 0.11;
-
 const guide = document.querySelector('.guide');
-const ground = guide.querySelector('.guide-floor');
+const floor = guide.querySelector('.guide-floor'); // the floor and the sheet on it
+const ground = guide.querySelector('.guide-ground');
 const sheet = guide.querySelector('.sheet');
 const nav = guide.querySelector('.sheet-nav');
 const page = guide.querySelector('.sheet-page');
@@ -31,24 +32,23 @@ const scenery = () => [document.querySelector('.gallery'), document.querySelecto
 let sections = null; // [{ id, label, html }] once loaded
 let isOpen = false;
 let returnFocus = null;
-let lift = 0;       // how far the view tilts down: from the floor's edge to the horizon
-let tuck = 0;       // how much further the sheet starts below the floor's edge
 
-// The sheet rides up with the floor, but starts (and ends) a little lower on
-// it, so it's below the bottom of the screen until the floor is moving:
-// nothing pops into view (rule 3.7).
-function sheetTuck() {
-  const sheetTop = floorTop() + sheet.offsetTop; // where it would start, riding the floor
-  return Math.max(0, innerHeight - sheetTop + 24);
-}
+// From the wall, only the sheet's header can be reached.
+const setReachable = reachable => { for (const el of [nav, page]) el.inert = !reachable; };
+setReachable(false);
 
 export const isReading = () => isOpen;
 
 // ---------------------------------------------------------------------------
 // Turning RULEBOOK.md into the guide
 
-async function load() {
-  if (sections) return;
+let loading = null;
+const load = () => (loading ??= fetchGuide().catch(error => {
+  loading = null; // so the next try starts afresh
+  throw error;
+}));
+
+async function fetchGuide() {
   const [{ marked }, text] = await Promise.all([
     import(MARKED),
     fetch('site/guide.md').then(r => r.text()),
@@ -198,40 +198,58 @@ function layGround() {
   }
   svg.append(g);
   ground.querySelector('.guide-grain')?.remove();
-  ground.prepend(svg);
+  ground.append(svg);
 }
 
 // ---------------------------------------------------------------------------
 // Looking down, and back up
 
-// Where the floor's edge is now: at the foot of the wall, or below the screen
-// when it has slid away for a painting close up.
-function floorTop() {
-  const floor = document.querySelector('.floor');
-  if (document.body.classList.contains('is-focused') || !floor) return innerHeight;
-  return Math.min(floor.getBoundingClientRect().top, innerHeight);
+// How far below its raised place the floor lies when it's at rest: at the foot
+// of the wall, or below the screen when a painting is close up. This matches
+// .guide-floor's resting places in gallery.css.
+function restingDrop() {
+  const wallFloor = document.querySelector('.floor');
+  const shown = document.body.classList.contains('is-focused') || !wallFloor ? 0 : wallFloor.offsetHeight;
+  return innerHeight - shown - floor.offsetTop;
 }
 
-export async function open(section = 'about') {
+// Tilts the view down to the sheet, or back up: the floor and the scenery move
+// together, as one picture, from wherever they are now.
+function look(down) {
+  const drop = restingDrop();
+  const from = floor.getBoundingClientRect().top - floor.offsetTop;
+  const to = down ? 0 : drop;
+  document.body.classList.toggle('is-reading', down);
+
+  // Everything back to where it's laid out, to measure and start afresh.
+  const parts = [floor, ground, ...scenery()];
+  for (const el of parts) el.getAnimations().forEach(a => a.cancel());
+
+  const timing = { duration: LOOK_MS, easing: EASE };
+  for (const el of scenery()) {
+    el.animate([{ transform: `translateY(${from - drop}px)` }, { transform: `translateY(${to - drop}px)` }],
+      { ...timing, fill: down ? 'forwards' : 'none' });
+  }
+
+  // The floor seen from above fades in over the wall's floor, which rises
+  // beneath it. Coming from a painting there's no floor to fade from.
+  const hidden = document.body.classList.contains('is-focused') ? 1 : 0;
+  ground.animate(down
+    ? [{ opacity: hidden }, { opacity: 1, offset: 0.5 }, { opacity: 1 }]
+    : [{ opacity: 1 }, { opacity: 1, offset: 0.5 }, { opacity: hidden }], { duration: LOOK_MS });
+  return floor.animate([{ translate: `0 ${from}px` }, { translate: `0 ${to}px` }], timing).finished;
+}
+
+export async function open(section = 'about', trigger = document.activeElement) {
   if (isOpen) return;
   isOpen = true;
-  returnFocus = document.activeElement;
+  returnFocus = trigger;
   history.pushState({ ...(history.state ?? {}), rulebook: true }, '');
 
   layGround();
-  guide.hidden = false;
-  lift = floorTop() - innerHeight * HORIZON;
-  guide.style.setProperty('--horizon', `${HORIZON * 100}dvh`);
   for (const el of scenery()) el.inert = true;
-  document.body.classList.add('is-reading');
-
-  const motion = LOOK_MS;
-  tuck = sheetTuck();
-  ground.animate([{ transform: `translateY(${lift}px)` }, { transform: 'none' }], { duration: motion, easing: EASE });
-  sheet.animate([{ transform: `translateY(${tuck}px)` }, { transform: 'none' }], { duration: motion, easing: EASE });
-  for (const el of scenery()) {
-    el.animate([{ transform: 'none' }, { transform: `translateY(${-lift}px)` }], { duration: motion, easing: EASE, fill: 'forwards' });
-  }
+  setReachable(true);
+  look(true).catch(() => {}); // cut short by closing it
 
   try {
     await load();
@@ -239,30 +257,19 @@ export async function open(section = 'about') {
   } catch {
     page.innerHTML = '<p>The Rulebook couldn’t be loaded. Try again in a moment.</p>';
   }
-  closeButton.focus({ preventScroll: true });
+  if (isOpen) closeButton.focus({ preventScroll: true });
 }
 
 export function close() {
   if (!isOpen) return;
   isOpen = false;
-  document.body.classList.remove('is-reading');
-  const motion = LOOK_MS;
-
-  const done = ground.animate([{ transform: 'none' }, { transform: `translateY(${lift}px)` }], { duration: motion, easing: EASE, fill: 'forwards' });
-  const tucked = sheet.animate([{ transform: 'none' }, { transform: `translateY(${tuck}px)` }], { duration: motion, easing: EASE, fill: 'forwards' });
-  done.finished.then(() => tucked.cancel(), () => {});
-  for (const el of scenery()) {
-    el.getAnimations().forEach(a => a.cancel());
-    el.animate([{ transform: `translateY(${-lift}px)` }, { transform: 'none' }], { duration: motion, easing: EASE });
-  }
-  done.finished.then(() => {
-    done.cancel();
+  look(false).then(() => {
     if (isOpen) return;
-    guide.hidden = true;
+    setReachable(false);
     const focused = document.body.classList.contains('is-focused');
     for (const el of scenery()) el.inert = el.classList.contains('gallery') && focused;
     returnFocus?.focus?.({ preventScroll: true });
-  }, () => {});
+  }, () => {}); // cut short by opening it again
 }
 
 // Closing goes back through the browser's history when opening went forward
@@ -291,5 +298,9 @@ document.addEventListener('click', event => {
   const trigger = event.target.closest('[data-rulebook]');
   if (!trigger) return;
   event.preventDefault();
-  open(trigger.dataset.rulebook || 'about');
+  open(trigger.dataset.rulebook || 'about', trigger);
+});
+// Its text is fetched as the pointer nears, so it's there as the sheet comes up.
+document.addEventListener('pointerover', event => {
+  if (event.target.closest('[data-rulebook]')) load().catch(() => {});
 });

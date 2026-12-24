@@ -28,7 +28,7 @@ Any static host (GitHub Pages, Netlify and so on) can serve it as it is.
 ## Outside dependencies
 
 - Fonts (Jost and Source Serif 4) from Google Fonts.
-- [marked](https://github.com/markedjs/marked), loaded from jsDelivr when the Rulebook is first opened, to render `site/guide.md`.
+- [marked](https://github.com/markedjs/marked), loaded from jsDelivr when the Rulebook is first opened (or pointed at), to render `site/guide.md`.
 
 ## The paintings
 

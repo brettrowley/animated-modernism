@@ -14,6 +14,9 @@ const EASE = 'cubic-bezier(0.65, 0, 0.35, 1)'; // eases out of rest, brakes into
 
 const DURATIONS = [3, 4, 5, 6];
 
+// The Rulebook's cover art, for the button at the end of the notes.
+const COVER_ART = document.querySelector('.sheet-art').outerHTML.replaceAll('sheet-overlap', 'button-overlap');
+
 // The transport's three faces.
 const ICONS = {
   play: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 3.5v13l11-6.5z" fill="currentColor"/></svg>',
@@ -200,7 +203,9 @@ function build(piece) {
         </li>`).join('')}
       </ol>
       <p class="note">${details.note}</p>
-      <a href="#" class="read-rulebook" data-rulebook="3-how-a-shape-moves">Read the Rulebook <span aria-hidden="true">→</span></a>
+      <button type="button" class="rulebook-button" data-rulebook="3-how-a-shape-moves">
+        ${COVER_ART}<b>Read the Rulebook <span class="arrow" aria-hidden="true">→</span></b>
+      </button>
     </section>` : ''}`;
 
   const lengthButtons = [...panel.querySelectorAll('.lengths button')];

@@ -1,10 +1,13 @@
-// The gallery: the paintings hang along one wall, which scrolls sideways. Any
-// scroll, a mouse wheel's included, moves along the wall, and it always comes
-// to rest with a painting in the middle (or at the introduction).
+// The gallery: the paintings hang along one wall, which moves sideways one
+// painting at a time, by the arrows, the arrow keys, a swipe, or clicking a
+// neighbour. It doesn't scroll by hand, so it always rests with a painting in
+// the middle (or at the introduction).
 //
-// The paintings are spaced so that only one is ever in view: its neighbours
-// show as a sliver at each edge. Clicking a neighbour brings it to the middle;
-// clicking the painting in the middle brings it close (site/focus.js).
+// The paintings are spaced so that only one is ever fully in view: its
+// neighbours show in part at each edge, under an arrow, to invite the next
+// step. Clicking a neighbour or its arrow brings it to the middle, as do the
+// arrow keys; clicking the painting in the middle, or pressing Enter, brings
+// it close (site/focus.js).
 //
 // Each painting starts as an empty canvas and draws itself the first time it
 // comes fully into view, so nothing ever has to disappear before it plays.
@@ -12,8 +15,9 @@
 
 import { render } from '../engine/render.js';
 import { createAnimation, twinIds, clipIds } from '../engine/motion.js';
-import { grain, random } from '../engine/grain.js';
+import { random } from '../engine/grain.js';
 import * as focus from './focus.js';
+import { layFloor } from './floor.js';
 import { DETAILS } from './paintings.js';
 import './rulebook.js';
 
@@ -29,19 +33,33 @@ const PLACARD_SALT = 25;
 // Paintings that come into view together start this many seconds apart.
 const STAGGER = 0.45;
 
-// How long scrolling must pause before the wall settles on a painting.
-const SETTLE_MS = 140;
-
 // Moving from one painting to the next takes this long, in seconds; further
 // moves take a little longer, up to MOVE_MAX.
 const MOVE = 1.1;
 const MOVE_MAX = 2.2;
 
+// How much of a neighbouring painting shows at the edge of the screen, as a
+// fraction of its width.
+const PEEK = 0.45;
+
+// How far a finger must travel sideways, in px, for it to be a swipe.
+const SWIPE = 32;
+
+// Arriving: the room and the introduction are there at once. After a pause the
+// first painting slides in and the Rulebook comes up, then the controls fade
+// in once those have landed. Times in ms, the pause counted from the page's
+// start; the rest from the end of the pause.
+const ARRIVE = { pause: 700, slide: 1000, rulebook: 180, controls: 950, fade: 500 };
+const LANDING = 'cubic-bezier(0.16, 0.8, 0.3, 1)'; // arrivals only slow down (rule 3.11)
 
 const gallery = document.querySelector('.gallery');
 const track = document.querySelector('.track');
 const intro = document.querySelector('.intro');
 const restart = document.querySelector('.restart');
+const stepBackward = document.querySelector('.step-back');
+const stepForward = document.querySelector('.step-on');
+const keys = document.querySelector('.keys');
+const map = document.querySelector('.sheet'); // the Rulebook, lying on the floor
 
 const REPLAY_ICON = `<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor"
   stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -52,11 +70,6 @@ const INSPECT_ICON = `<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" st
 const scenes = await Promise.all(PAINTINGS.map(name => import(`../scenes/${name}.js`).then(m => m.default)));
 
 const pieces = scenes.map((scene, i) => hang(PAINTINGS[i], scene));
-
-const floor = document.createElement('div');
-floor.className = 'floor';
-floor.setAttribute('aria-hidden', 'true');
-track.prepend(floor);
 
 // ---------------------------------------------------------------------------
 // Hanging the paintings
@@ -159,19 +172,23 @@ function playArrivals() {
 }
 
 // ---------------------------------------------------------------------------
-// Scrolling along the wall
+// Moving along the wall
 
-// Spaces the paintings so that, with any one in the middle, its neighbours
-// show only a sliver at each edge, however wide the screen. Paintings differ
-// in width, so a gap can't give the same sliver on both sides of a pair:
-// each gap is the larger painting's, so the sliver is never less than `peek`,
-// and a narrow painting beside a wide one shows a little more.
+// Spaces the paintings so that, with any one in the middle, part of each
+// neighbour shows at the edges, however wide the screen. Paintings differ in
+// width, so a gap can't show the same amount on both sides of a pair: each gap
+// is the larger painting's, so what shows is never less than `peek`, PEEK of
+// the narrower one, and a wide painting beside a narrow one shows a little
+// more. A small screen shows as much as fits.
 function space() {
   const view = gallery.clientWidth;
-  const peek = Math.min(Math.max(view * 0.025, 24), 56);
+  // Never so close that a painting covers its neighbour's wall label.
+  const placard = pieces[0].bay.querySelector('.placard');
+  const least = placard.offsetWidth ? placard.offsetLeft + placard.offsetWidth - pieces[0].frame.offsetWidth + 24 : 24;
   const items = [intro, ...pieces.map(({ bay }) => bay)];
   const widths = items.map(item => item.offsetWidth);
   for (let i = 1; i < items.length; i++) {
+    const peek = PEEK * (i === 1 ? widths[1] : Math.min(widths[i - 1], widths[i]));
     let gap = view / 2 - Math.max(widths[i - 1], widths[i]) / 2 - peek;
     if (i === 1) {
       // The introduction is wider than any painting, so hiding it behind the
@@ -180,9 +197,25 @@ function space() {
       // A phone has no room for a faded sliver of text, so there it's hidden.
       gap = view < 720 ? view / 2 - widths[1] / 2 : view - peek - (intro.offsetLeft + widths[0]);
     }
-    items[i].style.marginLeft = `${Math.max(gap, 24)}px`;
+    items[i].style.marginLeft = `${Math.max(gap, i === 1 ? 24 : least)}px`;
   }
   track.style.paddingRight = `${Math.max((view - widths.at(-1)) / 2, 0)}px`;
+
+  // The arrows sit level with the paintings' middles or, on a phone, with the
+  // buttons under them. Every painting hangs at the same height.
+  const { bay, frame } = pieces[0];
+  const actions = bay.querySelector('.actions');
+  const root = document.documentElement.style;
+  root.setProperty('--art-mid', `${frame.offsetParent.offsetTop + frame.offsetTop + frame.offsetHeight / 2}px`);
+  root.setProperty('--actions-mid', `${actions.offsetTop + actions.offsetHeight / 2}px`);
+}
+
+// Shows an arrow only where there's a painting to step to, and the Enter hint
+// only where there's one to inspect.
+function markSteps(index) {
+  stepBackward.classList.toggle('is-shown', index > 0);
+  stepForward.classList.toggle('is-shown', index < pieces.length);
+  keys.classList.toggle('at-painting', index > 0);
 }
 
 // Where the wall can come to rest: the introduction, then each painting,
@@ -211,18 +244,18 @@ let heading = null;
 
 // Moves the wall to a stop at an unhurried pace, easing out of rest and
 // braking into it (rules 3.28 and 3.11), rather than the browser's quick
-// smooth scroll. Snapping is off while it moves.
+// smooth scroll.
 let moving = null;
 function goTo(index) {
   const all = stops();
   index = Math.min(Math.max(index, 0), all.length - 1);
   heading = index;
+  markSteps(index);
   cancelAnimationFrame(moving);
   const from = gallery.scrollLeft;
   const to = all[index];
   const steps = Math.abs(to - from) / Math.max(gallery.clientWidth * 0.6, 1);
   const duration = Math.min(MOVE * (1 + 0.35 * Math.max(steps - 1, 0)), MOVE_MAX) * 1000;
-  gallery.style.scrollSnapType = 'none';
   const start = performance.now();
   const tick = now => {
     const t = duration ? Math.min((now - start) / duration, 1) : 1;
@@ -232,41 +265,48 @@ function goTo(index) {
       moving = requestAnimationFrame(tick);
     } else {
       moving = null;
-      gallery.style.scrollSnapType = '';
       settled();
     }
   };
   moving = requestAnimationFrame(tick);
 }
 
-// Wheels and trackpads: whichever way the gesture goes, it moves along the
-// wall. Snapping is turned off while it does, so the wall follows the gesture
-// freely, then settles on the nearest painting once the gesture pauses.
-let settleTimer = null;
-gallery.addEventListener('wheel', event => {
-  if (event.ctrlKey || focus.isOpen()) return; // pinch to zoom, or looking closely
-  event.preventDefault();
-  const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? gallery.clientWidth : 1;
-  const delta = (Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY) * unit;
-  cancelAnimationFrame(moving);
-  moving = null;
-  gallery.style.scrollSnapType = 'none';
-  gallery.scrollLeft += delta;
-  clearTimeout(settleTimer);
-  settleTimer = setTimeout(() => goTo(nearestStop()), SETTLE_MS);
-}, { passive: false });
+// Tab can reach a painting off to the side: the wall goes to it.
+gallery.addEventListener('focusin', event => {
+  if (!event.target.matches(':focus-visible')) return;
+  const item = event.target.closest('.intro, .bay');
+  if (!item) return;
+  const index = pieces.findIndex(({ bay }) => bay === item) + 1; // 0: the introduction
+  if (index !== (heading ?? nearestStop())) goTo(index);
+});
 
-// Touch and other native scrolling snap by themselves; play what arrives.
-let nativeTimer = null;
+// Nothing scrolls the wall by hand, but the browser still may, to show what
+// Tab or a search of the page has found. It never stays between paintings.
+let strayTimer = null;
 gallery.addEventListener('scroll', () => {
-  clearTimeout(nativeTimer);
-  nativeTimer = setTimeout(() => {
-    if (!moving && gallery.style.scrollSnapType !== 'none') settled();
-  }, 160);
+  clearTimeout(strayTimer);
+  if (moving) return;
+  strayTimer = setTimeout(() => {
+    if (moving || focus.isOpen()) return;
+    const index = nearestStop();
+    if (Math.abs(gallery.scrollLeft - stops()[index]) > 2) goTo(index);
+  }, 120);
 }, { passive: true });
 
-// Keys step one painting at a time.
+// Keys step one painting at a time, taking the keyboard's focus along, so
+// Enter inspects the painting they arrive at and Tab reaches its buttons.
+let byKey = false;
+const unmarkArrived = () => document.querySelector('.is-arrived')?.classList.remove('is-arrived');
+
+// Presses the key drawn in the hint, so it's seen to answer.
+function press(name) {
+  const cap = keys.querySelector(`[data-key="${name}"]`);
+  cap.classList.add('is-pressed');
+  setTimeout(() => cap.classList.remove('is-pressed'), 180);
+}
+
 document.addEventListener('keydown', event => {
+  if (event.key === 'Tab') unmarkArrived();
   if (event.altKey || event.ctrlKey || event.metaKey) return;
   if (document.body.classList.contains('is-reading')) return; // the Rulebook is open
   if (focus.isOpen()) {
@@ -276,7 +316,12 @@ document.addEventListener('keydown', event => {
   if (event.target.closest?.('input, textarea, select')) return;
   const forward = ['ArrowRight', 'ArrowDown', 'PageDown'].includes(event.key) || (event.key === ' ' && !event.shiftKey);
   const back = ['ArrowLeft', 'ArrowUp', 'PageUp'].includes(event.key) || (event.key === ' ' && event.shiftKey);
-  if (event.key === ' ' && event.target.closest?.('button, a')) return;
+  if (event.key === ' ' && event.target.closest?.('button')) return;
+  if (event.key === 'Enter' && !event.target.closest?.('button, a')) {
+    const piece = pieces.find(({ frame }) => frame.classList.contains('is-centred'));
+    if (piece) bringClose(piece);
+    return;
+  }
   let index = null;
   const from = heading ?? nearestStop();
   if (forward) index = from + 1;
@@ -285,10 +330,38 @@ document.addEventListener('keydown', event => {
   else if (event.key === 'End') index = Infinity;
   if (index === null) return;
   event.preventDefault();
+  if (forward) press('on');
+  else if (back) press('back');
+  byKey = true;
   goTo(index);
 });
 
+stepBackward.addEventListener('click', () => goTo((heading ?? nearestStop()) - 1));
+stepForward.addEventListener('click', () => goTo((heading ?? nearestStop()) + 1));
 document.querySelector('.next').addEventListener('click', () => goTo((heading ?? nearestStop()) + 1));
+
+// A swipe steps one painting, however long or fast it is: the wall sets off
+// as soon as the swipe is plain, then ignores that finger until it lifts. It
+// works across the floor too, though not once something is open over the wall.
+let swipe = null;
+document.addEventListener('touchstart', event => {
+  const zoomed = (window.visualViewport?.scale ?? 1) > 1.01; // then a drag looks around
+  const busy = focus.isOpen() || document.body.classList.contains('is-reading');
+  const [touch] = event.touches;
+  swipe = event.touches.length === 1 && !zoomed && !busy ? { x: touch.clientX, y: touch.clientY } : null;
+}, { passive: true });
+document.addEventListener('touchmove', event => {
+  if (!swipe) return;
+  const dx = event.touches[0].clientX - swipe.x;
+  const dy = event.touches[0].clientY - swipe.y;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < SWIPE) return;
+  swipe = null;
+  if (Math.abs(dx) < Math.abs(dy) * 1.2) return; // up or down
+  const from = heading ?? nearestStop();
+  const index = from + (dx < 0 ? 1 : -1);
+  if (index >= 0 && index <= pieces.length) goTo(index);
+}, { passive: true });
+for (const end of ['touchend', 'touchcancel']) document.addEventListener(end, () => { swipe = null; }, { passive: true });
 
 // A painting to bring close once the wall has brought it to the middle.
 let openOnArrival = null;
@@ -296,6 +369,15 @@ let openOnArrival = null;
 function settled() {
   heading = null;
   markCentred();
+  const here = nearestStop();
+  markSteps(here);
+  if (byKey) {
+    byKey = false;
+    const arrived = here ? pieces[here - 1].frame : intro.querySelector('.next');
+    unmarkArrived();
+    arrived.classList.add('is-arrived'); // no focus ring, until Tab is used
+    arrived.focus({ preventScroll: true });
+  }
   const arriving = openOnArrival;
   openOnArrival = null;
   if (arriving && arriving.frame.classList.contains('is-centred')) {
@@ -304,7 +386,7 @@ function settled() {
   }
   playArrivals();
   // The way back to the start appears once you're past the first painting.
-  const past = nearestStop() >= 2 && !focus.isOpen();
+  const past = here >= 2 && !focus.isOpen();
   restart.classList.toggle('is-shown', past);
   restart.inert = !past;
 }
@@ -358,70 +440,17 @@ restart.addEventListener('click', () => {
 });
 
 // ---------------------------------------------------------------------------
-// The floor
-
-// Grain only, no boards: the woodcut's fibres running along the wall, finer
-// and closer together into the distance. The floor is cut into many thin
-// bands, each with its own grain at its own scale, growing steadily towards
-// the viewer, so the change in scale is gradual and no band shows.
-const FLOOR = {
-  bands: 14,
-  growth: 1.12,  // each band this much deeper than the one behind it
-  seed: 1930,
-  fibre: '#4A4242',
-};
-
-function lay() {
-  const width = track.scrollWidth;
-  const height = floor.clientHeight;
-  if (!width || !height) return;
-  const svgNS = 'http://www.w3.org/2000/svg';
-  const el = (name, attrs) => {
-    const node = document.createElementNS(svgNS, name);
-    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
-    return node;
-  };
-
-  const svg = el('svg', { width, height, viewBox: `0 0 ${width} ${height}` });
-  const total = Array.from({ length: FLOOR.bands }, (_, i) => FLOOR.growth ** i).reduce((a, b) => a + b);
-  const unit = height / total;
-  let y = 0;
-  for (let b = 0; b < FLOOR.bands; b++) {
-    const depth = unit * FLOOR.growth ** b;
-    // The grain's scale: how near this band is. Distant fibres still need to
-    // be a pixel or so apart, or they'd merge into a flat tone.
-    const s = Math.max((y + depth / 2) / height, 0.12) * height / 60;
-    const clip = el('clipPath', { id: `floor-band-${b}` });
-    clip.append(el('rect', { y: y.toFixed(2), width, height: (depth + 0.5).toFixed(2) }));
-    svg.append(clip);
-    const band = el('g', { 'clip-path': `url(#floor-band-${b})`, fill: 'none', stroke: FLOOR.fibre, 'stroke-linecap': 'round' });
-    const inner = el('g', { transform: `translate(0 ${(y - 6).toFixed(2)})` });
-    for (const { d, width: w, opacity } of grain({ width, height: depth + 12 }, {
-      seed: FLOOR.seed + b,
-      pitch: [2.4 * s, 0.8 * s],
-      tilt: 0,
-      wave: [[1.6 * s, 900 * s, 260 * s], [0.7 * s, 260 * s, 700 * s]],
-      dash: [30 * s, 1.0],
-      gap: [12 * s, 1.0],
-      density: [[1, 1], [1, 1]],
-      tiers: [[0.35 * s, 0.14], [0.6 * s, 0.22], [0.95 * s, 0.32]],
-    })) {
-      inner.append(el('path', { d, 'stroke-width': w.toFixed(2), 'stroke-opacity': opacity }));
-    }
-    band.append(inner);
-    svg.append(band);
-    y += depth;
-  }
-  floor.replaceChildren(svg);
-}
-
-// ---------------------------------------------------------------------------
 // Layout
 
 function layout() {
+  // Mid-move, wait: settling now would cut the move short.
+  if (moving) {
+    resizeTimer = setTimeout(layout, 200);
+    return;
+  }
   const centred = nearestStop();
   space();
-  lay();
+  layFloor(track.scrollWidth);
   gallery.scrollLeft = stops()[centred];
   settled();
 }
@@ -442,7 +471,8 @@ addEventListener('resize', () => {
 // Once the fonts are in, the layout is final.
 await document.fonts.ready;
 space();
-lay();
+layFloor(track.scrollWidth);
+gallery.scrollLeft = 0; // a reload may bring back where the wall was
 settled();
 
 // Respace if any painting changes size for a reason other than the window,
@@ -463,6 +493,29 @@ for (const { frame } of pieces) sizes.observe(frame);
     settled();
     history.replaceState(null, '', location.pathname + location.search);
     history.pushState({ focus: piece.name }, '', `#${piece.name}`);
+    document.body.classList.remove('is-arriving');
     bringClose(piece, { instant: true });
+  } else {
+    setTimeout(arrive, Math.max(ARRIVE.pause - performance.now(), 0));
+  }
+}
+
+// Brings in what `is-arriving` has held back.
+function arrive() {
+  document.body.classList.remove('is-arriving');
+  // Someone quicker than the pause has already moved on: it's all just there.
+  if (moving || nearestStop() !== 0 || document.body.classList.contains('is-reading')) return;
+
+  const slide = (el, from, delay = 0) => el.animate(
+    [{ transform: `translate(${from})` }, { transform: 'translate(0, 0)' }],
+    { duration: ARRIVE.slide, delay, easing: LANDING, fill: 'backwards' },
+  );
+  // From just past the edge of the screen, its cone of light included.
+  const { bay } = pieces[0];
+  const light = Math.max((bay.querySelector('.lamp').offsetWidth - bay.offsetWidth) / 2, 0);
+  slide(bay, `${Math.max(gallery.clientWidth - bay.offsetLeft + light, 0)}px, 0`);
+  slide(map, `0, ${innerHeight - map.getBoundingClientRect().top + 24}px`, ARRIVE.rulebook);
+  for (const el of [stepForward, keys]) {
+    el.animate([{ opacity: 0, offset: 0 }], { duration: ARRIVE.fade, delay: ARRIVE.controls, easing: 'ease', fill: 'backwards' });
   }
 }
