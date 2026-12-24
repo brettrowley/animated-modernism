@@ -537,6 +537,7 @@ body.is-focused .floor { translate: 0 100%; }
      proportions close up and flies without changing weight. */
   --frame-w: max(4px, calc(var(--art-h) * 0.04));
   --chip: #D6CCBB;
+  --chip-hover: #B8A78F;
   --lane: #C9BCAD;
   --bar: #4A4340;
 }
@@ -823,9 +824,13 @@ body.is-focused .floor { translate: 0 100%; }
 }
 .badge svg { width: 13px; height: 13px; opacity: 0.6; }
 .badge:hover svg, .badge[aria-expanded='true'] svg { opacity: 1; }
-.badge[aria-expanded='true'] { background: var(--ink); color: var(--wall); }
+@media (hover: hover) {
+  .details .badge:hover { background: var(--chip-hover); }
+}
+.details .badge[aria-expanded='true'] { background: var(--ink); color: var(--wall); }
 
-/* The target badge: a toggle that shows the row's shapes on the painting. */
+/* The target badge: it shows the row's shapes on the painting while the pointer
+   is on it, tinted with their pink, and keeps them lit once pressed. */
 .details .target {
   display: inline-grid;
   place-items: center;
@@ -837,7 +842,9 @@ body.is-focused .floor { translate: 0 100%; }
   color: var(--muted);
 }
 .target svg { width: 16px; height: 16px; }
-.details .target:hover { color: var(--ink); }
+@media (hover: hover) {
+  .details .target:hover { background: color-mix(in srgb, var(--pink) 45%, var(--chip)); color: var(--ink); }
+}
 .details .target[aria-pressed='true'] { background: var(--pink); color: #FFF; }
 
 /* The reason opens downwards from its row, pushing the rest down. */
@@ -869,7 +876,7 @@ body.is-focused .floor { translate: 0 100%; }
 .rules {
   margin-top: clamp(40px, 7vh, 72px);
   padding: 20px 22px 18px;
-  background: var(--chip);
+  border: 1px solid rgb(28 26 24 / 0.2);
 }
 .rules h2 {
   margin: 0 0 14px;
@@ -909,9 +916,9 @@ body.is-focused .floor { translate: 0 100%; }
   color: var(--muted);
 }
 .rules .note {
-  margin: 16px 0 0;
-  padding-top: 12px;
-  border-top: 1px solid rgb(28 26 24 / 0.12);
+  margin: 0 0 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid rgb(28 26 24 / 0.12);
   font-family: var(--serif);
   font-size: 13.5px;
   line-height: 1.5;

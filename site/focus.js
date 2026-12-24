@@ -164,7 +164,7 @@ function build(piece) {
               <span class="name">${f.label}</span>
               <span class="tags">
                 <button type="button" class="target" aria-pressed="false"
-                  aria-label="Show the ${f.label.toLowerCase()} on the painting" title="Show on the painting">${TARGET_ICON}</button>
+                  aria-label="Show the ${f.label.toLowerCase()} on the painting" title="Click to keep them highlighted">${TARGET_ICON}</button>
                 <button type="button" class="badge" aria-expanded="false" aria-controls="why-${i}"
                   aria-label="${f.motion}: why this motion">${f.motion}${INFO_ICON}</button>
                 ${f.ids.length > COLLAPSE_OVER ? `<button type="button" class="expand" aria-expanded="false"
@@ -194,6 +194,7 @@ function build(piece) {
     </div>
     ${details?.visible ? `
     <section class="rules" aria-labelledby="rules-heading">
+      <p class="note">${details.note}</p>
       <h2 id="rules-heading">Rules most visible in this painting</h2>
       <ol>${details.visible.map(([n, where]) => `
         <li>
@@ -202,7 +203,6 @@ function build(piece) {
           <span class="where">${where}</span>
         </li>`).join('')}
       </ol>
-      <p class="note">${details.note}</p>
       <button type="button" class="rulebook-button" data-rulebook="3-how-a-shape-moves">
         ${COVER_ART}<b>Read the Rulebook <span class="arrow" aria-hidden="true">→</span></b>
       </button>
@@ -447,8 +447,9 @@ function build(piece) {
   // The playhead runs the full height of the rows, however they open.
   new ResizeObserver(placePlayhead).observe(board);
 
-  // A row's target badge is a toggle: it shows the row's shapes on the
-  // painting in pink until it's pressed again. One row at a time.
+  // A row's target badge shows the row's shapes on the painting in pink: while
+  // the pointer is on it, or, once pressed, until it's pressed again. One row
+  // at a time; hovering over another shows that one instead, for as long.
   const svg = piece.svg;
   const prefix = `${name}-`;
   // A shape's own planes, and any overlap that recolours it where it meets
@@ -462,8 +463,11 @@ function build(piece) {
     for (const node of svg.querySelectorAll('.is-lit')) node.classList.remove('is-lit');
     if (ids) for (const node of shapesOf(ids)) node.classList.add('is-lit');
   };
+  target(null); // nothing left lit from the last time it was open
   const targets = [...panel.querySelectorAll('.target')];
+  let kept = null; // the pressed row's shapes
   const untarget = () => {
+    kept = null;
     target(null);
     for (const t of targets) t.setAttribute('aria-pressed', 'false');
   };
@@ -475,7 +479,15 @@ function build(piece) {
       untarget();
       if (!on) return;
       button.setAttribute('aria-pressed', 'true');
-      target(ids);
+      kept = ids;
+      target(kept);
+    });
+    // A finger doesn't hover: there, a tap is only a press.
+    button.addEventListener('pointerenter', event => {
+      if (event.pointerType !== 'touch') target(ids);
+    });
+    button.addEventListener('pointerleave', event => {
+      if (event.pointerType !== 'touch') target(kept);
     });
   }
   resetButton.addEventListener('click', untarget);
