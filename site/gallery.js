@@ -10,7 +10,8 @@
 // it close (site/focus.js).
 //
 // Every painting hangs finished. The first time the wall brings one to the
-// middle, it fades to its bare ground on the way, and plays soon after it lands.
+// middle, it fades to its bare ground on the way; once it lands its light comes
+// on, and it plays.
 // After that it stays finished; its replay button fades and plays it again.
 
 import { render } from '../engine/render.js';
@@ -38,9 +39,10 @@ const STAGGER = 450;
 // in place, as for a replay, it takes this many ms.
 const FADE = { from: 0.45, to: 0.85, inPlace: 250 };
 
-// How long the bare canvas then rests in the middle, in ms, so the eye has
-// settled on it before anything moves.
-const LINGER = 600;
+// How long the bare canvas then rests in the middle, in ms. Its light comes on
+// in the first half of that (gallery.css), leading the eye down to it; the rest
+// is stillness, so the eye has settled before anything moves.
+const LINGER = 800;
 
 // Moving from one painting to the next takes this long, in seconds; further
 // moves take a little longer, up to MOVE_MAX.
@@ -176,6 +178,7 @@ function fadeOut(piece, { duration = FADE.inPlace, delay = 0 } = {}) {
 function fadeBack(piece) {
   const from = getComputedStyle(piece.cover).opacity;
   uncover(piece);
+  if (!piece.played) light(piece, false);
   piece.cover.animate([{ opacity: from }, { opacity: 0 }], { duration: FADE.inPlace, easing: 'ease-in-out' });
 }
 
@@ -184,18 +187,28 @@ function uncover(piece) {
   piece.fade = null;
 }
 
-// Plays a painting once it has faded, starting that fade if need be, and the
-// bare canvas has lingered.
+// The painting's light: on from its first run, or its first time close up.
+const light = (piece, on = true) => piece.bay.classList.toggle('is-lit', on);
+
+// Plays a painting once it has faded, starting that fade if need be, its light
+// is on and the bare canvas has lingered.
 function play(piece, { delay = 0, linger = 0 } = {}) {
   if (!piece.fade) fadeOut(piece, { delay });
   const { fade } = piece;
-  fade.finished.then(() => new Promise(done => setTimeout(done, linger))).then(() => {
+  fade.finished.then(() => {
+    if (piece.fade === fade) light(piece);
+    return new Promise(done => setTimeout(done, linger));
+  }).then(() => {
     if (piece.fade !== fade) return; // turned away from, opened or replayed since
     piece.played = true;
-    piece.animation.play({ from: 0 });
+    piece.animation.play({ from: 0, onFrame: time => { if (time >= piece.animation.duration) offerActions(piece); } });
     uncover(piece);
   }, () => {}); // cancelled
 }
+
+// Replay and Inspect appear once a painting has been seen: when it finishes
+// its first run, or when it's opened close up.
+const offerActions = (piece, offered = true) => piece.bay.classList.toggle('is-seen', offered);
 
 // Plays, left to right, every painting fully in view that hasn't played yet.
 // For a visitor who has asked for less motion, they simply stay finished.
@@ -369,6 +382,14 @@ document.addEventListener('keydown', event => {
   const forward = ['ArrowRight', 'ArrowDown', 'PageDown'].includes(event.key) || (event.key === ' ' && !event.shiftKey);
   const back = ['ArrowLeft', 'ArrowUp', 'PageUp'].includes(event.key) || (event.key === ' ' && event.shiftKey);
   if (event.key === ' ' && event.target.closest?.('button')) return;
+  // Enter while the wall is moving opens the painting it's heading for, not the
+  // one just left, which still has the focus.
+  if (event.key === 'Enter' && heading && (event.target.matches?.('.is-arrived') || !event.target.closest?.('button, a'))) {
+    event.preventDefault();
+    openOnArrival = pieces[heading - 1];
+    if (openOnArrival.fade) fadeBack(openOnArrival);
+    return;
+  }
   if (event.key === 'Enter' && !event.target.closest?.('button, a')) {
     const piece = pieces.find(({ frame }) => frame.classList.contains('is-centred'));
     if (piece) bringClose(piece);
@@ -449,6 +470,8 @@ function settled() {
 function bringClose(piece, options) {
   uncover(piece);
   piece.played = true;
+  light(piece);
+  offerActions(piece);
   piece.animation.seek(piece.animation.duration); // close up, it starts out finished
   if (location.hash !== `#${piece.name}`) history.pushState({ focus: piece.name }, '', `#${piece.name}`);
   restart.classList.remove('is-shown');
@@ -485,6 +508,8 @@ restart.addEventListener('click', () => {
   for (const piece of pieces) {
     uncover(piece);
     piece.played = false;
+    light(piece, false);
+    offerActions(piece, false);
     piece.animation.seek(piece.animation.duration);
   }
   restart.classList.remove('is-shown');

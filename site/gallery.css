@@ -209,6 +209,13 @@ body {
   clip-path: polygon(39% 0, 61% 0, 100% 100%, 0 100%);
   -webkit-mask-image: linear-gradient(to bottom, #000 10%, rgb(0 0 0 / 0.5) 55%, transparent 92%);
   mask-image: linear-gradient(to bottom, #000 10%, rgb(0 0 0 / 0.5) 55%, transparent 92%);
+  transition: clip-path 0.45s cubic-bezier(0.16, 0.8, 0.3, 1);
+}
+/* A light comes on as its painting is about to play for the first time, and
+   stays on (site/gallery.js). The beam drops from the lamp along its own
+   edges, braking as it lands. With reduced motion, they're all on. */
+@media not all and (prefers-reduced-motion: reduce) {
+  .bay:not(.is-lit) .lamp :is(.cone, .cone-grain) { clip-path: polygon(39% 0, 61% 0, 61% 0, 39% 0); }
 }
 .lamp .cone { background: rgb(var(--light) / 0.8); }
 .lamp .cone-grain {
@@ -275,6 +282,23 @@ body {
   pointer-events: none;
 }
 
+/* Until its light comes on, a painting hangs in shade: a warm dark layer over
+   it, not see-through paint, which would let the wall show. It clears as the
+   beam reaches it, and is kept light enough that the painting still invites. */
+.frame::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgb(38 26 16);
+  opacity: 0;
+  will-change: opacity;
+  pointer-events: none;
+  transition: opacity 0.4s ease-out 0.08s;
+}
+@media not all and (prefers-reduced-motion: reduce) {
+  .bay:not(.is-lit) .frame::after { opacity: 0.3; }
+}
+
 /* Glass blending, as in the player: each <use> composites against what's
    drawn before it inside the painting's own <svg>. */
 .frame svg .transmit { mix-blend-mode: multiply; }
@@ -311,6 +335,12 @@ body {
   flex-direction: column;
   align-items: center;
   gap: 2px;
+  transition: opacity 0.5s ease;
+}
+/* Nothing to replay or inspect until it's been seen (site/gallery.js). With
+   reduced motion it never plays by itself, so they're always there. */
+@media not all and (prefers-reduced-motion: reduce) {
+  .bay:not(.is-seen) .actions { opacity: 0; visibility: hidden; }
 }
 .replay,
 .inspect {
